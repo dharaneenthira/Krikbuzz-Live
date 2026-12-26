@@ -2,22 +2,52 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { env } from '../config/env.js';
 
 const AI_TIMEOUT_MS = 8000;
+const MAX_RETRIES = 2;
+const BASE_RETRY_DELAY_MS = 400;
+const TRANSIENT_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+
+export const GROQ_MODEL = 'openai/gpt-oss-20b';
+export const GEMINI_MODEL = 'gemini-3.8-flash';
 
 const BLOCKED_PATTERNS = [
   /\b(fuck|shit|bitch|asshole|bastard|slur|kill yourself|kys)\b/i,
   /\b(hate|terrorist|bomb|attack)\b/i,
 ];
 
-function getModel() {
-  if (!env.geminiApiKey || !env.geminiApiKey.trim()) {
-    return null;
-  }
-  const genAI = new GoogleGenerativeAI(env.geminiApiKey.trim());
-  return genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+export function isGroqConfigured() {
+  return Boolean(env.groqApiKey && env.groqApiKey.trim().length > 0);
+}
+
+export function isGeminiConfigured() {
+  return Boolean(env.geminiApiKey && env.geminiApiKey.trim().length > 0);
 }
 
 export function isAiConfigured() {
-  return Boolean(env.geminiApiKey && env.geminiApiKey.trim().length > 0);
+  return isGroqConfigured() || isGeminiConfigured();
+}
+
+export function getActiveProvider() {
+  if (isGroqConfigured()) return 'groq';
+  if (isGeminiConfigured()) return 'gemini';
+  return 'none';
+}
+
+function getGeminiModel() {
+  if (!isGeminiConfigured()) return null;
+  const genAI = new GoogleGenerativeAI(env.geminiApiKey.trim());
+  return genAI.getGenerativeModel({ model: GEMINI_MODEL });
+}
+
+export function isTransientError(err) {
+  const status = err?.status || err?.statusCode;
+  if (TRANSIENT_STATUS_CODES.has(status)) return true;
+
+  const msg = String(err?.message || '');
+  if (/\b(429|500|502|503|504)\b/.test(msg)) return true;
+  if (/Service Unavailable|Too Many Requests|ECONNRESET|ETIMEDOUT/i.test(msg)) {
+    return true;
+  }
+  return false;
 }
 
 async function callWithTimeout(promise, timeoutMs = AI_TIMEOUT_MS) {
@@ -32,9 +62,94 @@ async function callWithTimeout(promise, timeoutMs = AI_TIMEOUT_MS) {
   }
 }
 
+export async function executeWithRetry(
+  operation,
+  { maxRetries = MAX_RETRIES, baseDelayMs = BASE_RETRY_DELAY_MS, timeoutMs = AI_TIMEOUT_MS } = {}
+) {
+  let lastError;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await callWithTimeout(operation(), timeoutMs);
+    } catch (err) {
+      lastError = err;
+      if (attempt >= maxRetries || !isTransientError(err)) {
+        throw err;
+      }
+      const jitter = Math.floor(Math.random() * 150);
+      const delay = baseDelayMs * 2 ** attempt + jitter;
+      console.warn(
+        `AI transient error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms`
+      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError;
+}
+
+async function callGroq(prompt, timeoutMs = AI_TIMEOUT_MS) {
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${env.groqApiKey.trim()}`,
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.4,
+      max_tokens: 512,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = new Error(`Groq API error (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content?.trim();
+  if (!text) {
+    throw new Error('Empty Groq response');
+  }
+  return text;
+}
+
+async function generateTextWithFallback(prompt, timeoutMs = AI_TIMEOUT_MS) {
+  if (isGroqConfigured()) {
+    try {
+      const text = await executeWithRetry(() => callGroq(prompt, timeoutMs), { timeoutMs });
+      return { available: true, provider: 'groq', text };
+    } catch (groqErr) {
+      if (!isGeminiConfigured()) {
+        return { available: false, provider: 'groq', error: groqErr.message };
+      }
+      console.warn('Groq failed, falling back to Gemini:', groqErr.message);
+    }
+  }
+
+  const geminiModel = getGeminiModel();
+  if (geminiModel) {
+    try {
+      const result = await executeWithRetry(
+        () => geminiModel.generateContent(prompt),
+        { timeoutMs }
+      );
+      const text = result?.response?.text?.()?.trim();
+      if (!text) {
+        return { available: false, provider: 'gemini', error: 'Empty Gemini response' };
+      }
+      return { available: true, provider: 'gemini', text };
+    } catch (geminiErr) {
+      return { available: false, provider: 'gemini', error: geminiErr.message };
+    }
+  }
+
+  return { available: false, provider: 'none', error: 'No AI provider configured' };
+}
+
 export async function generateBallCommentary({ match, ball }) {
-  const model = getModel();
-  if (!model) {
+  if (!isAiConfigured()) {
     return { available: false, provider: 'none', error: 'AI provider not configured' };
   }
 
@@ -45,16 +160,7 @@ export async function generateBallCommentary({ match, ball }) {
     `Delivery: ${ball.bowler} to ${ball.batsman}, runs=${ball.total_runs}, batsmanRuns=${ball.batsman_runs}, extras=${ball.extras}, extraType=${ball.extra_type || 'none'}, isWicket=${ball.is_wicket}, wicketType=${ball.wicket_type || 'none'}.`,
   ].join('\n');
 
-  try {
-    const result = await callWithTimeout(model.generateContent(prompt));
-    const text = result?.response?.text?.()?.trim();
-    if (!text) {
-      return { available: false, provider: 'gemini', error: 'Empty AI response' };
-    }
-    return { available: true, provider: 'gemini', text };
-  } catch (err) {
-    return { available: false, provider: 'gemini', error: err.message };
-  }
+  return generateTextWithFallback(prompt);
 }
 
 export async function moderateChatMessage(text) {
@@ -65,9 +171,7 @@ export async function moderateChatMessage(text) {
     };
   }
 
-  const model = getModel();
-  if (!model) {
-    // Fail closed when moderation provider is not configured
+  if (!isAiConfigured()) {
     return {
       allowed: false,
       reason: 'Chat moderation service is currently unavailable.',
@@ -81,10 +185,16 @@ export async function moderateChatMessage(text) {
     `Message: ${JSON.stringify(text)}`,
   ].join('\n');
 
+  const res = await generateTextWithFallback(prompt, 5000);
+  if (!res.available || !res.text) {
+    return {
+      allowed: false,
+      reason: 'Chat moderation service is temporarily unavailable.',
+    };
+  }
+
   try {
-    const result = await callWithTimeout(model.generateContent(prompt), 5000);
-    const raw = result?.response?.text?.()?.trim() || '';
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    const jsonMatch = res.text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return { allowed: false, reason: 'Moderation check could not be verified.' };
     }
@@ -97,7 +207,6 @@ export async function moderateChatMessage(text) {
       reason: parsed.allowed ? null : parsed.reason || 'Message rejected by moderation.',
     };
   } catch {
-    // Fail closed on timeout or provider error
     return {
       allowed: false,
       reason: 'Chat moderation service is temporarily unavailable.',
@@ -106,8 +215,7 @@ export async function moderateChatMessage(text) {
 }
 
 export async function answerMatchQuestion({ question, context }) {
-  const model = getModel();
-  if (!model) {
+  if (!isAiConfigured()) {
     return {
       available: false,
       provider: 'none',
@@ -127,18 +235,13 @@ export async function answerMatchQuestion({ question, context }) {
     `QUESTION: ${question}`,
   ].join('\n');
 
-  try {
-    const result = await callWithTimeout(model.generateContent(prompt));
-    const text = result?.response?.text?.()?.trim();
-    if (!text) {
-      return { available: false, provider: 'gemini', error: 'Empty AI response' };
-    }
-    return { available: true, provider: 'gemini', answer: text };
-  } catch (err) {
+  const res = await generateTextWithFallback(prompt);
+  if (!res.available) {
     return {
       available: false,
-      provider: 'gemini',
+      provider: res.provider,
       error: 'AI assistant is temporarily unavailable. Please try again.',
     };
   }
+  return { available: true, provider: res.provider, answer: res.text };
 }

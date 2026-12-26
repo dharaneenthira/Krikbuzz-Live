@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { query } from '../config/db.js';
 import { authenticate } from '../middleware/auth.js';
-import { isAiConfigured, moderateChatMessage } from '../services/aiService.js';
+import { getActiveProvider, isAiConfigured, moderateChatMessage } from '../services/aiService.js';
 import { publishEvent } from '../sockets/broadcaster.js';
 
 const router = Router();
@@ -41,6 +41,7 @@ router.get('/:id/commentary', async (req, res, next) => {
     );
     return res.status(200).json({
       aiAvailable: isAiConfigured(),
+      provider: getActiveProvider(),
       commentary: rows.reverse(),
     });
   } catch (err) {

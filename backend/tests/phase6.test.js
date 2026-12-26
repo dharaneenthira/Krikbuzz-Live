@@ -60,6 +60,7 @@ jest.unstable_mockModule('../src/config/db.js', () => ({
 
 jest.unstable_mockModule('../src/services/aiService.js', () => ({
   isAiConfigured: () => !aiShouldFail,
+  getActiveProvider: () => (aiShouldFail ? 'none' : 'groq'),
   generateBallCommentary: jest.fn(async ({ ball }) => {
     if (aiShouldFail) return { available: false, provider: 'gemini', error: 'Provider down' };
     return { available: true, provider: 'gemini', text: `${ball.batsman} scores ${ball.total_runs} off ${ball.bowler}!` };

@@ -23,6 +23,7 @@ export default function MatchCommunityPanel({
 
   // AI Commentary state
   const [aiAvailable, setAiAvailable] = useState(true);
+  const [aiProvider, setAiProvider] = useState('none');
   const [commentaryList, setCommentaryList] = useState([]);
   const [commentaryLoading, setCommentaryLoading] = useState(true);
 
@@ -45,6 +46,7 @@ export default function MatchCommunityPanel({
         fetchChatMessages(matchId),
       ]);
       setAiAvailable(Boolean(commData.aiAvailable));
+      setAiProvider(commData.provider || 'none');
       setCommentaryList(commData.commentary || []);
       setMessages(chatData);
     } catch {
@@ -154,6 +156,11 @@ export default function MatchCommunityPanel({
       {/* TAB A: LIVE AI COMMENTARY */}
       {tab === 'commentary' && (
         <div className="space-y-3">
+          {aiAvailable && aiProvider !== 'none' && (
+            <div className="text-[11px] text-slate-400 flex items-center justify-end">
+              Powered by <span className="ml-1 font-mono text-pitch-400 uppercase">{aiProvider}</span>
+            </div>
+          )}
           {!aiAvailable && (
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
               AI commentary is currently unavailable (no AI provider key configured). Live ball-by-ball updates continue normally.
