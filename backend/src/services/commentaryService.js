@@ -4,7 +4,18 @@ import { generateBallCommentary } from './aiService.js';
 
 const inFlightCommentary = new Set();
 
+export function shouldGenerateCommentary(ball) {
+  if (!ball) return false;
+  if (ball.is_wicket) return true;
+  if (ball.batsman_runs === 4 || ball.batsman_runs === 6) return true;
+  if (ball.legal_delivery && ball.legal_balls_after > 0 && ball.legal_balls_after % 6 === 0) {
+    return true;
+  }
+  return false;
+}
+
 export async function triggerAsyncBallCommentary(matchId, ball) {
+  if (!shouldGenerateCommentary(ball)) return;
   const key = `${matchId}:${ball.seq}`;
   if (inFlightCommentary.has(key)) return;
   inFlightCommentary.add(key);

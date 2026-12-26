@@ -58,6 +58,7 @@ export async function generateNextBall(matchId = 'demo') {
       await client.query(
         `UPDATE matches
          SET status = 'live',
+             cycle = COALESCE(cycle, 1) + 1,
              innings = 1,
              batting_team = team_a,
              bowling_team = team_b,
@@ -95,21 +96,23 @@ export async function generateNextBall(matchId = 'demo') {
       delivery
     );
 
+    const matchCycle = match.cycle ?? 1;
     const { rows: insertedRows } = await client.query(
       `INSERT INTO deliveries (
-        match_id, seq, innings, over_number, ball_in_over, ball_number,
+        match_id, cycle, seq, innings, over_number, ball_in_over, ball_number,
         batsman, bowler, runs, batsman_runs, extras, total_runs,
         extra_type, is_wicket, wicket_type, is_legal, legal_delivery,
         commentary, total_runs_after, wickets_after, legal_balls_after
       ) VALUES (
-        $1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16, $17,
-        $18, $19, $20, $21
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $13,
+        $14, $15, $16, $17, $18,
+        $19, $20, $21, $22
       )
       RETURNING *`,
       [
         matchId,
+        matchCycle,
         nextSeq,
         match.innings,
         overNumber,
@@ -189,7 +192,8 @@ export async function generateNextBall(matchId = 'demo') {
       client,
       matchId,
       match.innings,
-      overNumber
+      overNumber,
+      matchCycle
     );
 
     const overCompleted =
@@ -202,7 +206,8 @@ export async function generateNextBall(matchId = 'demo') {
         client,
         matchId,
         match.innings,
-        overNumber
+        overNumber,
+        matchCycle
       );
     }
 

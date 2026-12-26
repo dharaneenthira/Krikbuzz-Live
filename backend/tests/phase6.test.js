@@ -99,7 +99,7 @@ describe('Phase 6: AI Commentary, Fan Chat, Moderation & Ask the Match', () => {
     const client = { readyState: 1, replaying: false, lastSentSeq: 0, send: (m) => events.push(JSON.parse(m)) };
     subscribe('demo', client);
 
-    const ball = { seq: 19, batsman: 'V. Kohli', bowler: 'M. Starc', total_runs: 4 };
+    const ball = { seq: 19, batsman: 'V. Kohli', bowler: 'M. Starc', total_runs: 4, batsman_runs: 4 };
     await triggerAsyncBallCommentary('demo', ball);
     await triggerAsyncBallCommentary('demo', ball); // duplicate
 

@@ -23,31 +23,33 @@ export function calculatePredictionPoints(predictedBucket, actualRuns) {
   return Math.abs(predIdx - actualIdx) === 1 ? 3 : 0;
 }
 
-export async function lockPredictionsForOver(client, matchId, innings, overNumber) {
+export async function lockPredictionsForOver(client, matchId, innings, overNumber, cycle = 1) {
   const { rows } = await client.query(
     `UPDATE predictions
      SET status = 'locked',
          locked_at = COALESCE(locked_at, NOW())
      WHERE match_id = $1
+       AND cycle = $4
        AND innings = $2
        AND over_number = $3
        AND status = 'pending'
      RETURNING id, user_id, innings, over_number, bucket, status, locked_at`,
-    [matchId, innings, overNumber]
+    [matchId, innings, overNumber, cycle]
   );
   return rows;
 }
 
-export async function scorePredictionsForOver(client, matchId, innings, overNumber) {
+export async function scorePredictionsForOver(client, matchId, innings, overNumber, cycle = 1) {
   const { rows: predRows } = await client.query(
     `SELECT id, user_id, bucket
      FROM predictions
      WHERE match_id = $1
+       AND cycle = $4
        AND innings = $2
        AND over_number = $3
        AND status IN ('pending', 'locked')
      FOR UPDATE`,
-    [matchId, innings, overNumber]
+    [matchId, innings, overNumber, cycle]
   );
 
   if (predRows.length === 0) {
@@ -58,9 +60,10 @@ export async function scorePredictionsForOver(client, matchId, innings, overNumb
     `SELECT COALESCE(SUM(total_runs), 0)::INTEGER AS actual_runs
      FROM deliveries
      WHERE match_id = $1
+       AND cycle = $4
        AND innings = $2
        AND over_number = $3`,
-    [matchId, innings, overNumber]
+    [matchId, innings, overNumber, cycle]
   );
 
   const actualRuns = runRows[0]?.actual_runs ?? 0;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, AlertCircle, Clock, Trophy, Wifi, WifiOff } from 'lucide-react';
-import { fetchMatches } from '../services/matches';
+import { fetchLatestBalls, fetchMatchBalls, fetchMatches } from '../services/matches';
 import { getWsUrl } from '../config/api';
 import PredictionPanel from './PredictionPanel';
 import MatchCommunityPanel from './MatchCommunityPanel';
@@ -41,10 +41,17 @@ export default function LiveScoreboard() {
 
     async function loadInitialMatch() {
       try {
-        const matches = await fetchMatches();
+        const [matches, latestBalls] = await Promise.all([
+          fetchMatches(),
+          fetchLatestBalls('demo', 12),
+        ]);
         const demo = matches.find((m) => m.id === 'demo') || matches[0] || null;
         if (active && demo) {
           setMatch(demo);
+        }
+        if (active && latestBalls.length > 0) {
+          lastSeqRef.current = latestBalls[latestBalls.length - 1].seq;
+          setBalls(latestBalls);
         }
         if (active) {
           setError('');

@@ -42,19 +42,39 @@ router.get('/', async (_req, res, next) => {
 router.get('/:id/balls', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const sinceParam = req.query.since ?? '0';
-    const since = Number.parseInt(sinceParam, 10);
+    const latest = req.query.latest === 'true';
+    const limitParam = Number.parseInt(req.query.limit ?? '12', 10);
+    const limit = Number.isNaN(limitParam) ? 12 : Math.min(Math.max(limitParam, 1), 100);
 
-    if (Number.isNaN(since) || since < 0) {
-      return res.status(400).json({ error: 'Invalid since sequence parameter' });
+    let rows;
+    if (latest) {
+      const result = await query(
+        `SELECT * FROM (
+           SELECT * FROM deliveries
+           WHERE match_id = $1
+           ORDER BY seq DESC
+           LIMIT $2
+         ) sub
+         ORDER BY seq ASC`,
+        [id, limit]
+      );
+      rows = result.rows;
+    } else {
+      const sinceParam = req.query.since ?? '0';
+      const since = Number.parseInt(sinceParam, 10);
+
+      if (Number.isNaN(since) || since < 0) {
+        return res.status(400).json({ error: 'Invalid since sequence parameter' });
+      }
+
+      const result = await query(
+        `SELECT * FROM deliveries
+         WHERE match_id = $1 AND seq > $2
+         ORDER BY seq ASC`,
+        [id, since]
+      );
+      rows = result.rows;
     }
-
-    const { rows } = await query(
-      `SELECT * FROM deliveries
-       WHERE match_id = $1 AND seq > $2
-       ORDER BY seq ASC`,
-      [id, since]
-    );
 
     const balls = rows.map((b) => ({
       seq: b.seq,

@@ -6,8 +6,10 @@ const MAX_RETRIES = 2;
 const BASE_RETRY_DELAY_MS = 400;
 const TRANSIENT_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 
-export const GROQ_MODEL = 'openai/gpt-oss-20b';
+export const GROQ_MODEL = env.groqModel;
 export const GEMINI_MODEL = 'gemini-3.8-flash';
+
+let groqCooldownUntil = 0;
 
 const BLOCKED_PATTERNS = [
   /\b(fuck|shit|bitch|asshole|bastard|slur|kill yourself|kys)\b/i,
@@ -76,7 +78,8 @@ export async function executeWithRetry(
         throw err;
       }
       const jitter = Math.floor(Math.random() * 150);
-      const delay = baseDelayMs * 2 ** attempt + jitter;
+      const backoffDelay = baseDelayMs * 2 ** attempt + jitter;
+      const delay = err?.retryAfterMs ? Math.max(err.retryAfterMs, backoffDelay) : backoffDelay;
       console.warn(
         `AI transient error (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms`
       );
@@ -104,6 +107,14 @@ async function callGroq(prompt, timeoutMs = AI_TIMEOUT_MS) {
   if (!res.ok) {
     const err = new Error(`Groq API error (${res.status})`);
     err.status = res.status;
+    const retryAfter = res.headers?.get?.('retry-after');
+    if (retryAfter) {
+      const seconds = Number.parseFloat(retryAfter);
+      if (!Number.isNaN(seconds) && seconds > 0) {
+        err.retryAfterMs = Math.min(Math.ceil(seconds * 1000), 8000);
+        groqCooldownUntil = Date.now() + err.retryAfterMs;
+      }
+    }
     throw err;
   }
 
@@ -115,16 +126,20 @@ async function callGroq(prompt, timeoutMs = AI_TIMEOUT_MS) {
   return text;
 }
 
-async function generateTextWithFallback(prompt, timeoutMs = AI_TIMEOUT_MS) {
+async function generateTextWithFallback(prompt, timeoutMs = AI_TIMEOUT_MS, { priority = 'high' } = {}) {
   if (isGroqConfigured()) {
+    if (priority === 'low' && Date.now() < groqCooldownUntil) {
+      return { available: false, provider: 'groq', error: 'Groq cooling down for user requests' };
+    }
     try {
       const text = await executeWithRetry(() => callGroq(prompt, timeoutMs), { timeoutMs });
       return { available: true, provider: 'groq', text };
     } catch (groqErr) {
+      console.warn(`AI provider=groq model=${GROQ_MODEL} error=${groqErr.message}`);
       if (!isGeminiConfigured()) {
         return { available: false, provider: 'groq', error: groqErr.message };
       }
-      console.warn('Groq failed, falling back to Gemini:', groqErr.message);
+      console.warn(`AI fallback: switching to provider=gemini model=${GEMINI_MODEL}`);
     }
   }
 
@@ -141,6 +156,7 @@ async function generateTextWithFallback(prompt, timeoutMs = AI_TIMEOUT_MS) {
       }
       return { available: true, provider: 'gemini', text };
     } catch (geminiErr) {
+      console.warn(`AI provider=gemini model=${GEMINI_MODEL} error=${geminiErr.message}`);
       return { available: false, provider: 'gemini', error: geminiErr.message };
     }
   }
@@ -160,7 +176,7 @@ export async function generateBallCommentary({ match, ball }) {
     `Delivery: ${ball.bowler} to ${ball.batsman}, runs=${ball.total_runs}, batsmanRuns=${ball.batsman_runs}, extras=${ball.extras}, extraType=${ball.extra_type || 'none'}, isWicket=${ball.is_wicket}, wicketType=${ball.wicket_type || 'none'}.`,
   ].join('\n');
 
-  return generateTextWithFallback(prompt);
+  return generateTextWithFallback(prompt, AI_TIMEOUT_MS, { priority: 'low' });
 }
 
 export async function moderateChatMessage(text) {

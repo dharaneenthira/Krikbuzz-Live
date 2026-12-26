@@ -17,3 +17,14 @@ export async function fetchMatchBalls(matchId = 'demo', since = 0) {
   }
   return data.balls || [];
 }
+
+export async function fetchLatestBalls(matchId = 'demo', limit = 12) {
+  const res = await fetch(
+    apiUrl(`/api/matches/${encodeURIComponent(matchId)}/balls?latest=true&limit=${limit}`)
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to load latest deliveries');
+  }
+  return data.balls || [];
+}

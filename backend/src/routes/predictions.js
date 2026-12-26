@@ -25,7 +25,7 @@ router.post('/:id/predictions', authenticate, async (req, res, next) => {
     await client.query('BEGIN');
 
     const { rows: matchRows } = await client.query(
-      'SELECT id, status, innings, legal_balls FROM matches WHERE id = $1 FOR UPDATE',
+      'SELECT id, status, innings, legal_balls, COALESCE(cycle, 1) AS cycle FROM matches WHERE id = $1 FOR UPDATE',
       [matchId]
     );
     if (matchRows.length === 0) {
@@ -43,12 +43,13 @@ router.post('/:id/predictions', authenticate, async (req, res, next) => {
       return res.status(400).json({ error: 'Target innings is already completed' });
     }
 
+    const cycle = match.cycle ?? 1;
     if (innings === match.innings) {
       const { rows: existingBall } = await client.query(
         `SELECT 1 FROM deliveries
-         WHERE match_id = $1 AND innings = $2 AND over_number = $3
+         WHERE match_id = $1 AND cycle = $4 AND innings = $2 AND over_number = $3
          LIMIT 1`,
-        [matchId, innings, over]
+        [matchId, innings, over, cycle]
       );
       const currentOver = Math.floor(match.legal_balls / 6);
       if (existingBall.length > 0 || over < currentOver) {
@@ -58,10 +59,10 @@ router.post('/:id/predictions', authenticate, async (req, res, next) => {
     }
 
     const { rows: inserted } = await client.query(
-      `INSERT INTO predictions (match_id, user_id, innings, over_number, bucket, status)
-       VALUES ($1, $2, $3, $4, $5, 'pending')
-       RETURNING id, match_id, user_id, innings, over_number, bucket, actual_runs, points, status, created_at`,
-      [matchId, req.user.id, innings, over, bucket]
+      `INSERT INTO predictions (match_id, user_id, cycle, innings, over_number, bucket, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+       RETURNING id, match_id, user_id, cycle, innings, over_number, bucket, actual_runs, points, status, created_at`,
+      [matchId, req.user.id, cycle, innings, over, bucket]
     );
 
     await client.query('COMMIT');
