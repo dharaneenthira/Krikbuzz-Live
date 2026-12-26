@@ -1,0 +1,17 @@
+export async function fetchMatches() {
+  const res = await fetch('/api/matches');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to load matches');
+  }
+  return data.matches || [];
+}
+
+export async function fetchMatchBalls(matchId = 'demo', since = 0) {
+  const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to load deliveries');
+  }
+  return data.balls || [];
+}
