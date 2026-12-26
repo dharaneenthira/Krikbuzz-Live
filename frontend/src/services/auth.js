@@ -1,3 +1,5 @@
+import { apiUrl } from '../config/api';
+
 const TOKEN_KEY = 'krikbuzz_token';
 const USER_KEY = 'krikbuzz_user';
 
@@ -25,7 +27,7 @@ export function clearAuth() {
 }
 
 async function authRequest(endpoint, payload) {
-  const res = await fetch(endpoint, {
+  const res = await fetch(apiUrl(endpoint), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

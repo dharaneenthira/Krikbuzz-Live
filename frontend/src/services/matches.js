@@ -1,5 +1,7 @@
+import { apiUrl } from '../config/api';
+
 export async function fetchMatches() {
-  const res = await fetch('/api/matches');
+  const res = await fetch(apiUrl('/api/matches'));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || 'Failed to load matches');
@@ -8,7 +10,7 @@ export async function fetchMatches() {
 }
 
 export async function fetchMatchBalls(matchId = 'demo', since = 0) {
-  const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`);
+  const res = await fetch(apiUrl(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || 'Failed to load deliveries');

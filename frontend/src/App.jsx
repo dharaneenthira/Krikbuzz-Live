@@ -4,6 +4,7 @@ import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 import LiveScoreboard from './components/LiveScoreboard';
 import { clearAuth, getStoredToken, getStoredUser, storeAuth } from './services/auth';
+import { apiUrl } from './config/api';
 
 export default function App() {
   const [user, setUser] = useState(() => getStoredUser());
@@ -12,7 +13,7 @@ export default function App() {
   const [health, setHealth] = useState('checking...');
 
   useEffect(() => {
-    fetch('/api/health')
+    fetch(apiUrl('/api/health'))
       .then((res) => res.json())
       .then((data) => setHealth(data.status || 'unknown'))
       .catch(() => setHealth('offline'));

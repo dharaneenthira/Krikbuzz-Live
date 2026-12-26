@@ -1,4 +1,5 @@
 import { getStoredToken } from './auth';
+import { apiUrl } from '../config/api';
 
 function authHeaders() {
   const token = getStoredToken();
@@ -8,7 +9,7 @@ function authHeaders() {
 }
 
 export async function submitPrediction(matchId, { innings, over, bucket }) {
-  const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
+  const res = await fetch(apiUrl(`/api/matches/${encodeURIComponent(matchId)}/predictions`), {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({ innings, over, bucket }),
@@ -21,7 +22,7 @@ export async function submitPrediction(matchId, { innings, over, bucket }) {
 }
 
 export async function fetchMyPredictions(matchId = 'demo') {
-  const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/predictions/me`, {
+  const res = await fetch(apiUrl(`/api/matches/${encodeURIComponent(matchId)}/predictions/me`), {
     headers: authHeaders(),
   });
   const data = await res.json().catch(() => ({}));
@@ -33,7 +34,7 @@ export async function fetchMyPredictions(matchId = 'demo') {
 
 export async function fetchMatchLeaderboard(matchId = 'demo') {
   const res = await fetch(
-    `/api/matches/${encodeURIComponent(matchId)}/predictions/leaderboard`
+    apiUrl(`/api/matches/${encodeURIComponent(matchId)}/predictions/leaderboard`)
   );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
